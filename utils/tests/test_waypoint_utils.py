@@ -27,14 +27,11 @@ coverage, and fail on every broken copy in ``grader/mutants/``.
 import pytest
 
 from src.types import Coordinate
-
 from src.waypoint_utils import (
     east_north_coordinate_offset_m,
     parse_waypoints_file,
     sort_clockwise_sweep,
 )
-
-# The helper and the test below are given to you.
 
 
 def write_to_tmp_waypoints_file(tmp_path, text):
