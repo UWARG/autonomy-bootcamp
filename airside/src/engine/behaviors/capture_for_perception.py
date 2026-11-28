@@ -90,9 +90,20 @@ class CaptureForPerception(py_trees.behaviour.Behaviour):
 
         py_trees calls this on every fresh attempt, which is what lets the
         capture at the next waypoint ignore the picture from this one.
-        """
-        # TODO(bootcamper): implement.
-        raise NotImplementedError
+
+        ``initialise()``
+        Write down the ``index`` of whatever frame is on ``LATEST_FRAME``
+        right now, or ``None`` if there isn't one yet. That's what you'll
+        compare against. Also reset your tick counter. py_trees calls this
+        every time the behavior starts again, so the capture at the next
+        waypoint gets its own starting point.         """
+        frame = self._latest_frame()
+        if frame is None:
+            self._index = None
+        else:
+            self._index = frame.index
+        
+        self._ticks = 0
 
     def update(self) -> py_trees.common.Status:
         """
@@ -100,6 +111,25 @@ class CaptureForPerception(py_trees.behaviour.Behaviour):
 
         Returns fast every tick, so the rest of the tree keeps running while
         we wait. The class docstring says exactly what to do.
+        
+        ``update()``
+        - If ``LATEST_FRAME`` has a frame whose ``index`` isn't the one you
+          wrote down, that's a new picture. Call
+          ``publisher.publish_image(frame)``, then
+          ``publisher.publish_status({"phase": "capture",
+          "frame_index": frame.index})``, and return SUCCESS.
+        - Otherwise add one to your tick counter and return RUNNING. Once
+          ``timeout_ticks`` calls have gone by with no new frame, give up
+          and return FAILURE, since the camera is probably dead.
         """
-        # TODO(bootcamper): implement.
-        raise NotImplementedError
+        frame = self._latest_frame()
+        if frame is not None and self._index != frame.index:
+            self._publisher.publish_image(frame)
+            self._publisher.publish_status({"phase": "capture", "frame_index": frame.index})
+            return py_trees.common.Status.SUCCESS
+        else:
+            self._ticks += 1
+            if self._ticks >= self._timeout_ticks:
+                return py_trees.common.Status.FAILURE
+            else:
+                return py_trees.common.Status.RUNNING
