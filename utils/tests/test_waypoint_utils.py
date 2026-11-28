@@ -87,10 +87,100 @@ def test_parse_waypoints_file_success(tmp_path, text, expected):
     path = write_to_tmp_waypoints_file(tmp_path, text)
     assert parse_waypoints_file(path) == expected
 
+def test_not_mapping(tmp_path):
+  path = write_to_tmp_waypoints_file(tmp_path, "hi")
+  with pytest.raises(ValueError):
+    parse_waypoints_file(path)
 
-def test_placeholder():
-    # TODO(bootcamper): delete this and write real tests. It's only here so
-    # linter doesn't complain about unused imports before you start.
-    assert callable(east_north_coordinate_offset_m)
-    assert callable(parse_waypoints_file)
-    assert callable(sort_clockwise_sweep)
+def test_waypoints_missing_alt(tmp_path):
+  path = write_to_tmp_waypoints_file(tmp_path, "waypoints: [{lat: 0, lon: 0}]")
+  with pytest.raises(ValueError):
+    parse_waypoints_file(path)
+
+def test_waypoints_missing_lon(tmp_path):
+  path = write_to_tmp_waypoints_file(tmp_path, "waypoints: [{lat: 0, alt: 0}]")
+  with pytest.raises(ValueError):
+    parse_waypoints_file(path)
+
+def test_waypoints_missing_lat(tmp_path):
+  path = write_to_tmp_waypoints_file(tmp_path, "waypoints: [{lon: 0, alt: 0}]")
+  with pytest.raises(ValueError):
+    parse_waypoints_file(path)
+
+def test_empty_waypoints(tmp_path):
+  path = write_to_tmp_waypoints_file(tmp_path, "waypoints: []")
+  assert parse_waypoints_file(path) == (None, [])
+
+def test_non_numerical_alt(tmp_path):
+  path = write_to_tmp_waypoints_file(tmp_path, "waypoints: [{lat: 0, lon: 0, alt: a}]")
+  with pytest.raises(ValueError):
+    parse_waypoints_file(path)
+
+def test_non_numerical_lat(tmp_path):
+  path = write_to_tmp_waypoints_file(tmp_path, "waypoints: [{lat: a, lon: 0, alt: 0}]")
+  with pytest.raises(ValueError):
+    parse_waypoints_file(path) 
+
+def test_non_numerical_lon(tmp_path):
+  path = write_to_tmp_waypoints_file(tmp_path, "waypoints: [{lat: 0, lon: a, alt: 0}]")
+  with pytest.raises(ValueError):
+    parse_waypoints_file(path) 
+
+def test_invalid_yaml(tmp_path):
+  path = write_to_tmp_waypoints_file(tmp_path, "{h")
+  with pytest.raises(ValueError):
+    parse_waypoints_file(path)
+
+def test_empty_file(tmp_path):
+  path = write_to_tmp_waypoints_file(tmp_path, "")
+  assert parse_waypoints_file(path) == (None, [])
+
+def test_out_of_range_lat(tmp_path):
+  path = write_to_tmp_waypoints_file(tmp_path, "waypoints: [{lat: -91, lon: 0, alt: 0}]")
+  with pytest.raises(ValueError):
+    parse_waypoints_file(path) 
+
+def test_out_of_range_lon(tmp_path):
+  path = write_to_tmp_waypoints_file(tmp_path, "waypoints: [{lat: 0, lon: 500, alt: 0}]")
+  with pytest.raises(ValueError):
+    parse_waypoints_file(path) 
+
+def test_nonexistent_file(tmp_path):
+  path = tmp_path / "hi.yaml"
+  with pytest.raises(FileNotFoundError):
+    parse_waypoints_file(path)
+
+def test_sort_empty():
+  assert sort_clockwise_sweep([]) == []
+
+n = Coordinate(1, 0, 0)
+e = Coordinate(0, 1, 0)
+s = Coordinate(-1, 0, 0)
+s_far = Coordinate(-2, 0, 0)
+w = Coordinate(0, -1, 0)
+
+def test_sort_one():
+  assert sort_clockwise_sweep([n]) == [n]
+
+def test_sort():
+  assert sort_clockwise_sweep([e, n, w, s]) == [n, e, s, w]
+
+def test_far():
+  assert sort_clockwise_sweep([s_far, e, n, w, s]) == [n, e, s, s_far, w]
+
+def test_sort_home():
+  home = w
+  assert sort_clockwise_sweep([e, n, w, s], home=home) == [w, n, e, s]
+
+def test_offset():
+  east, north = east_north_coordinate_offset_m(0.0, 0.0, 1.0, 0.0)
+  assert (east, north) == pytest.approx((0.0, 111195.0802335329))
+
+  east, north = east_north_coordinate_offset_m(60.0, 10.0, 60.0, 9.0)
+  assert (east, north) == pytest.approx((-55597.54011676647, 0.0))
+
+def test_frozen(tmp_path):
+    path = write_to_tmp_waypoints_file(tmp_path, "waypoints: [{lat: 0, lon: 0, alt: 0}]")
+    _, waypoints = parse_waypoints_file(path)
+    with pytest.raises(AttributeError):
+        waypoints[0].alt = 1
