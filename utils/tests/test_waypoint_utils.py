@@ -230,3 +230,41 @@ def test_sort_clockwise_from_north():
 def test_sort_small_inputs(points):
     assert sort_clockwise_sweep(points) == points
 
+def test_sort_starts_from_home_direction():
+    north = Coordinate(0.001, 0, 10)
+    east = Coordinate(0, 0.001, 10)
+    south = Coordinate(-0.001, 0, 10)
+    west = Coordinate(0, -0.001, 10)
+    home = Coordinate(0, 0.002, 10)
+
+    result = sort_clockwise_sweep(
+        [south, west, east, north], home=home
+    )
+    assert result == [east, south, west, north]
+
+
+def test_sort_home_at_centroid_starts_from_north():
+    north = Coordinate(0.001, 0, 10)
+    east = Coordinate(0, 0.001, 10)
+    south = Coordinate(-0.001, 0, 10)
+    west = Coordinate(0, -0.001, 10)
+    home = Coordinate(0, 0, 10)
+
+    result = sort_clockwise_sweep(
+        [south, west, east, north], home=home
+    )
+    assert result == [north, east, south, west]
+
+
+def test_sort_same_direction_nearer_first():
+    near_north = Coordinate(0.001, 0, 10)
+    far_north = Coordinate(0.002, 0, 10)
+    south = Coordinate(-0.003, 0, 10)
+    east = Coordinate(0, 0.001, 10)
+    west = Coordinate(0, -0.001, 10)
+
+    result = sort_clockwise_sweep(
+        [far_north, west, south, east, near_north]
+    )
+    assert result == [near_north, far_north, east, south, west]
+
