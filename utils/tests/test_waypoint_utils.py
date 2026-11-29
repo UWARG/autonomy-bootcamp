@@ -26,12 +26,12 @@ coverage, and fail on every broken copy in ``grader/mutants/``.
 
 import pytest
 
+from src.types import Coordinate
 from src.waypoint_utils import (
     east_north_coordinate_offset_m,
     parse_waypoints_file,
     sort_clockwise_sweep,
 )
-from src.types import Coordinate
 
 # The helper and the test below are given to you.
 
@@ -88,9 +88,145 @@ def test_parse_waypoints_file_success(tmp_path, text, expected):
     assert parse_waypoints_file(path) == expected
 
 
-def test_placeholder():
-    # TODO(bootcamper): delete this and write real tests. It's only here so
-    # linter doesn't complain about unused imports before you start.
-    assert callable(east_north_coordinate_offset_m)
-    assert callable(parse_waypoints_file)
-    assert callable(sort_clockwise_sweep)
+
+def test_parse_missing_lon(tmp_path):
+    text = """
+    waypoints:
+      - {lat: 4, alt: 6}
+    """
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    with pytest.raises(ValueError):
+        parse_waypoints_file(path)
+
+def test_parse_missing_lat(tmp_path):
+    text = """
+    waypoints:
+      - {lon: 4, alt: 6}
+    """
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    with pytest.raises(ValueError):
+        parse_waypoints_file(path)
+
+def test_parse_missing_alt(tmp_path):
+    text = """
+    waypoints:
+      - {lon: 4, lat: 6}
+    """
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    with pytest.raises(ValueError):
+        parse_waypoints_file(path)
+
+def test_parse_non_numeric_lat(tmp_path):
+    text = """
+    waypoints:
+      - {lon: 4, lat: hello, alt: 4}
+      """
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    with pytest.raises(ValueError):
+        parse_waypoints_file(path)
+
+def test_parse_latitude_out_of_range(tmp_path):
+    text = """
+    waypoints:
+      - {lon: 4, lat: 91, alt: 3}
+      """
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    with pytest.raises(ValueError, match="out of range"):
+        parse_waypoints_file(path)
+
+def test_parse_lat_too_low(tmp_path):
+    text = """
+    waypoints:
+      - {lat: -91, lon: 4, alt: 3}
+    """
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    with pytest.raises(ValueError, match="out of range"):
+        parse_waypoints_file(path)
+
+
+def test_parse_lon_too_high(tmp_path):
+    text = """
+    waypoints:
+      - {lat: 4, lon: 181, alt: 3}
+    """
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    with pytest.raises(ValueError, match="out of range"):
+        parse_waypoints_file(path)
+
+def test_parse_lon_too_low(tmp_path):
+    text = """
+    waypoints:
+      - {lat: 4, lon: -181, alt: 3}
+    """
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    with pytest.raises(ValueError, match="out of range"):
+        parse_waypoints_file(path)
+
+def test_parse_empty_file(tmp_path):
+    path = write_to_tmp_waypoints_file(tmp_path, "")
+    assert parse_waypoints_file(path) == (None, [])
+
+
+def test_parse_empty_waypoints(tmp_path):
+    path = write_to_tmp_waypoints_file(tmp_path, "waypoints: []")
+    assert parse_waypoints_file(path) == (None, [])
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("[]", "expected a mapping"),
+        ("waypoints: {lat: 4, lon: 5, alt: 6}", "must be a list"),
+        ("waypoints: [123]", "must be a mapping"),
+        ("waypoints: [", "invalid YAML"),
+    ],
+    ids=[
+        "top-level-is-list",
+        "waypoints-is-mapping",
+        "waypoint-is-number",
+        "invalid-yaml",
+    ],
+    )
+
+def test_parse_bad_structure(tmp_path, text, message):
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    with pytest.raises(ValueError, match=message):
+        parse_waypoints_file(path)
+
+
+def test_parse_missing_file(tmp_path):
+    path = tmp_path / "does_not_exist.yaml"
+    with pytest.raises(OSError):
+        parse_waypoints_file(path)
+
+@pytest.mark.parametrize(
+    ("coordinates", "expected"),
+    [
+        ((43, -80, 43, -80), (0, 0)),
+        ((0, 0, 0.001, 0), (0, 111.19508)),
+        ((60, 0, 60, 0.001), (55.59754, 0)),
+    ],
+    ids=["same-location", "north-at-equator", "east-at-latitude-60"],
+)
+def test_coordinate_offsets(coordinates, expected):
+    result = east_north_coordinate_offset_m(*coordinates)
+    assert result == pytest.approx(expected, abs=0.001)
+
+def test_sort_clockwise_from_north():
+    north = Coordinate(0.001, 0, 10)
+    east = Coordinate(0, 0.001, 10)
+    south = Coordinate(-0.001, 0, 10)
+    west = Coordinate(0, -0.001, 10)
+
+    points = [south, west, east, north]
+    result = sort_clockwise_sweep(points)
+
+    assert result == [north, east, south, west]
+
+@pytest.mark.parametrize(
+    "points",
+    [[], [Coordinate(1, 2, 3)]],
+    ids=["empty", "single-waypoint"],
+)
+def test_sort_small_inputs(points):
+    assert sort_clockwise_sweep(points) == points
+
