@@ -108,17 +108,10 @@ class CaptureForPerception(py_trees.behaviour.Behaviour):
             self._publisher.publish_status(
                 {"phase": "capture", "frame_index": frame.index}
             )
-            self.feedback_message = f"captured frame {frame.index}"
             return py_trees.common.Status.SUCCESS
 
         self._ticks += 1
         if self._ticks >= self._timeout_ticks:
-            self.feedback_message = (
-                f"no new frame after {self._timeout_ticks} ticks, giving up"
-            )
             return py_trees.common.Status.FAILURE
 
-        self.feedback_message = (
-            f"waiting for a new frame ({self._ticks}/{self._timeout_ticks})"
-        )
         return py_trees.common.Status.RUNNING

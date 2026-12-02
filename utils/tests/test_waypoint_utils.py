@@ -90,11 +90,6 @@ def test_parse_waypoints_file_success(tmp_path, text, expected):
     assert parse_waypoints_file(path) == expected
 
 
-# ---------------------------------------------------------------------------
-# Parsing: bad data
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "text",
     [
@@ -170,11 +165,6 @@ def test_parse_waypoints_file_missing_file_raises_os_error(tmp_path):
         parse_waypoints_file(tmp_path / "does_not_exist.yaml")
 
 
-# ---------------------------------------------------------------------------
-# Parsing: out of range
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "waypoint",
     [
@@ -205,11 +195,6 @@ def test_parse_waypoints_file_accepts_range_limits(tmp_path, waypoint):
     assert len(waypoints) == 1
 
 
-# ---------------------------------------------------------------------------
-# Parsing: nothing to work with
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "text",
     ["", "# only a comment\n", "waypoints: []\n", "waypoints:\n"],
@@ -220,11 +205,6 @@ def test_parse_waypoints_file_empty_input_gives_no_waypoints(tmp_path, text):
     assert parse_waypoints_file(path) == (None, [])
 
 
-# ---------------------------------------------------------------------------
-# Parsing: frozen Coordinate objects
-# ---------------------------------------------------------------------------
-
-
 def test_parsed_coordinates_are_frozen(tmp_path):
     path = write_to_tmp_waypoints_file(tmp_path, "waypoints:\n  - {lat: 4, lon: 5, alt: 6}\n")
     _home, waypoints = parse_waypoints_file(path)
@@ -232,12 +212,6 @@ def test_parsed_coordinates_are_frozen(tmp_path):
         waypoints[0].lat = 10.0
 
 
-# ---------------------------------------------------------------------------
-# east_north_coordinate_offset_m
-# ---------------------------------------------------------------------------
-
-# One degree of latitude (or longitude at the equator) on a sphere of
-# radius 6371008.8 m is 6371008.8 * pi / 180 = 111195.08 m.
 ONE_DEGREE_M = 111195.08
 
 
@@ -254,7 +228,6 @@ def test_offset_one_degree_east_at_equator():
 
 
 def test_offset_east_shrinks_with_latitude():
-    # At 60 degrees north, cos(60) = 0.5, so a degree of longitude is half as long.
     east, north = east_north_coordinate_offset_m(60.0, 0.0, 60.0, 1.0)
     assert east == pytest.approx(ONE_DEGREE_M / 2, abs=0.01)
     assert north == pytest.approx(0.0, abs=1e-6)
@@ -266,11 +239,6 @@ def test_offset_south_west_is_negative():
     assert north == pytest.approx(-ONE_DEGREE_M, abs=0.01)
 
 
-# ---------------------------------------------------------------------------
-# sort_clockwise_sweep
-# ---------------------------------------------------------------------------
-
-# Four points around a centroid at (0, 0).
 NORTH = Coordinate(1.0, 0.0, 0.0)
 EAST = Coordinate(0.0, 1.0, 0.0)
 SOUTH = Coordinate(-1.0, 0.0, 0.0)
@@ -288,13 +256,13 @@ def test_sort_clockwise_sweep_no_home_starts_north_and_goes_clockwise():
 
 
 def test_sort_clockwise_sweep_starts_in_homes_direction():
-    home = Coordinate(0.0, 5.0, 0.0)  # due east of the centroid
+    home = Coordinate(0.0, 5.0, 0.0)
     shuffled = [SOUTH, WEST, NORTH, EAST]
     assert sort_clockwise_sweep(shuffled, home) == [EAST, SOUTH, WEST, NORTH]
 
 
 def test_sort_clockwise_sweep_home_on_centroid_starts_north():
-    home = Coordinate(0.0, 0.0, 0.0)  # right on top of the centroid
+    home = Coordinate(0.0, 0.0, 0.0)
     shuffled = [SOUTH, WEST, NORTH, EAST]
     assert sort_clockwise_sweep(shuffled, home) == [NORTH, EAST, SOUTH, WEST]
 
@@ -302,6 +270,6 @@ def test_sort_clockwise_sweep_home_on_centroid_starts_north():
 def test_sort_clockwise_sweep_same_direction_closer_first():
     near_east = Coordinate(0.0, 1.0, 0.0)
     far_east = Coordinate(0.0, 2.0, 0.0)
-    west = Coordinate(0.0, -3.0, 0.0)  # keeps the centroid at (0, 0)
+    west = Coordinate(0.0, -3.0, 0.0)
     result = sort_clockwise_sweep([far_east, west, near_east])
     assert result == [near_east, far_east, west]

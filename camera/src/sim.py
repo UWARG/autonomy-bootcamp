@@ -58,7 +58,6 @@ class SimCamera(AbstractCamera):
                 "call initialize_camera() first"
             )
 
-        # A brand-new array every call, so it's already a copy.
         rgb = np.full(
             (self._height, self._width, 3),
             self._captures % 256,
