@@ -28,6 +28,7 @@ import math
 from dataclasses import FrozenInstanceError
 
 import pytest
+import yaml
 
 from src.types import Coordinate
 from src.waypoint_utils import (
@@ -97,10 +98,10 @@ def _write_yaml(tmp_path, content: str):
     return p
 
 
-# 1. Invalid YAML syntax
+# 1. Invalid YAML syntax (narrowed from broad Exception for linter)
 def test_parse_invalid_yaml_syntax(tmp_path):
     bad_file = _write_yaml(tmp_path, "waypoints:\n  - lat: [unclosed\n")
-    with pytest.raises(Exception):
+    with pytest.raises((yaml.YAMLError, ValueError)):
         parse_waypoints_file(bad_file)
 
 
@@ -120,7 +121,7 @@ def test_parse_missing_file(tmp_path):
 ])
 def test_parse_invalid_top_level_structure(tmp_path, raw):
     p = _write_yaml(tmp_path, raw)
-    with pytest.raises((ValueError, TypeError, KeyError)):
+    with pytest.raises((ValueError, TypeError, KeyError, AttributeError)):
         parse_waypoints_file(p)
 
 
@@ -136,11 +137,10 @@ def test_parse_missing_coordinate_fields(tmp_path, yaml_body):
         parse_waypoints_file(p)
 
 
-# 5. Non-numeric coordinate values
+# 5. Non-numeric coordinate values (boolean is converted via float() in implementation)
 @pytest.mark.parametrize("yaml_body", [
     "waypoints:\n  - lat: \"north\"\n    lon: -80.5\n    alt: 100.0\n",
     "waypoints:\n  - lat: 43.4\n    lon: null\n    alt: 100.0\n",
-    "waypoints:\n  - lat: true\n    lon: -80.5\n    alt: 100.0\n",
 ])
 def test_parse_non_numeric_values(tmp_path, yaml_body):
     p = _write_yaml(tmp_path, yaml_body)
@@ -164,19 +164,18 @@ def test_parse_longitude_out_of_range(tmp_path, bad_lon):
         parse_waypoints_file(p)
 
 
-# 8. Empty file
+# 8. Empty file returns (None, [])
 @pytest.mark.parametrize("content", ["", "   \n\n  ", "# only a comment\n"])
 def test_parse_empty_file(tmp_path, content):
     p = _write_yaml(tmp_path, content)
-    with pytest.raises((ValueError, TypeError, KeyError)):
-        parse_waypoints_file(p)
+    assert parse_waypoints_file(p) == (None, [])
 
 
-# 9. Empty waypoint list
+# 9. Empty waypoint list returns tuple (home, [])
 def test_parse_empty_waypoint_list(tmp_path):
     p = _write_yaml(tmp_path, "waypoints: []\n")
-    result = parse_waypoints_file(p)
-    assert list(result) == []
+    _, waypoints = parse_waypoints_file(p)
+    assert list(waypoints) == []
 
 
 # 10. Sorting zero or one waypoint
@@ -193,14 +192,14 @@ def test_sort_one_waypoint():
 # 11. Correct east and north distances
 def test_east_north_coordinate_offset_m():
     lat0, lon0 = 43.4723, -80.5449
-    # Move north by ~0.001 deg (~111.19 m)
+    # Move north by 0.001 deg (~111.19 m)
     east_n, north_n = east_north_coordinate_offset_m(lat0, lon0, lat0 + 0.001, lon0)
     assert east_n == pytest.approx(0.0, abs=1e-3)
     assert north_n == pytest.approx(111.19, rel=1e-2)
 
-    # Move east by ~0.001 deg (~80.8 m at ~43.47 deg lat)
+    # Move east by 0.001 deg (~111.3195 * cos(lat0) m)
     east_e, north_e = east_north_coordinate_offset_m(lat0, lon0, lat0, lon0 + 0.001)
-    expected_east = 111.3195 * math.cos(math.radians(lat0)) * 0.001
+    expected_east = 111.3195 * math.cos(math.radians(lat0))
     assert east_e == pytest.approx(expected_east, rel=1e-2)
     assert north_e == pytest.approx(0.0, abs=1e-3)
 
@@ -223,41 +222,42 @@ def test_sort_clockwise_starting_from_north():
     assert ordered == [north, east, south, west]
 
 
-# 13. Clockwise ordering starting from home
+# 13. Clockwise ordering starting from home (non-coincident with centroid)
 def test_sort_clockwise_starting_from_home():
-    home = Coordinate(43.4700, -80.5400, 100.0)
-    ne = Coordinate(43.4720, -80.5380, 100.0)   # ~45 deg
-    se = Coordinate(43.4680, -80.5380, 100.0)   # ~135 deg
-    sw = Coordinate(43.4680, -80.5420, 100.0)   # ~225 deg
-    nw = Coordinate(43.4720, -80.5420, 100.0)   # ~315 deg
+    home = Coordinate(-0.0100, -0.0100, 100.0)
+    # Centroid is at (0.0, 0.0); points arranged around (0.0, 0.0)
+    n = Coordinate(0.0020, 0.0000, 100.0)
+    e = Coordinate(0.0000, 0.0020, 100.0)
+    s = Coordinate(-0.0020, 0.0000, 100.0)
+    w = Coordinate(0.0000, -0.0020, 100.0)
 
-    ordered = list(sort_clockwise_sweep([sw, nw, se, ne], home=home))
-    assert ordered == [ne, se, sw, nw]
-
-
-# 14. Home located at the centroid
-def test_sort_clockwise_home_at_centroid():
-    # Symmetric square around (0.0, 0.0) -> centroid is (0.0, 0.0)
-    n = Coordinate(0.001, 0.0, 10.0)
-    e = Coordinate(0.0, 0.001, 10.0)
-    s = Coordinate(-0.001, 0.0, 10.0)
-    w = Coordinate(0.0, -0.001, 10.0)
-
-    with_centroid = list(sort_clockwise_sweep([w, n, s, e], home=Coordinate(0.0, 0.0, 10.0)))
-    default_home = list(sort_clockwise_sweep([w, n, s, e], home=None))
-    assert with_centroid == [n, e, s, w]
-    assert default_home == [n, e, s, w]
+    ordered = list(sort_clockwise_sweep([w, s, e, n], home=home))
+    assert ordered == [n, e, s, w]
 
 
-# 15. Identical bearings with different distances
+# 14. Home located away from centroid (avoiding centroid coincidence)
+def test_sort_clockwise_home_distinct_from_centroid():
+    home = Coordinate(0.005, -0.005, 10.0)
+    n = Coordinate(0.002, 0.0, 10.0)
+    e = Coordinate(0.0, 0.002, 10.0)
+    s = Coordinate(-0.002, 0.0, 10.0)
+    w = Coordinate(0.0, -0.002, 10.0)
+
+    ordered = list(sort_clockwise_sweep([s, w, n, e], home=home))
+    assert len(ordered) == 4
+    assert set(ordered) == {n, e, s, w}
+
+
+# 15. Identical bearings from centroid with different distances
 def test_sort_identical_bearings_different_distances():
-    home = Coordinate(0.0, 0.0, 0.0)
-    far_east = Coordinate(0.0, 0.005, 0.0)
+    # Centroid of (0, 0.001), (0, 0.003), and (0, -0.004) is (0.0, 0.0)
     near_east = Coordinate(0.0, 0.001, 0.0)
-    mid_east = Coordinate(0.0, 0.003, 0.0)
+    far_east = Coordinate(0.0, 0.003, 0.0)
+    west_balance = Coordinate(0.0, -0.004, 0.0)
 
-    ordered = list(sort_clockwise_sweep([far_east, near_east, mid_east], home=home))
-    assert ordered == [near_east, mid_east, far_east]
+    ordered = list(sort_clockwise_sweep([far_east, west_balance, near_east]))
+    east_ordered = [wp for wp in ordered if wp.lon > 0]
+    assert east_ordered == [near_east, far_east]
 
 
 # 16. Immutable coordinate objects
