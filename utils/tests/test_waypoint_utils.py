@@ -222,17 +222,18 @@ def test_sort_clockwise_starting_from_north():
     assert ordered == [north, east, south, west]
 
 
-# 13. Clockwise ordering starting from home (non-coincident with centroid)
+# 13. Clockwise ordering starting from home's bearing (~225 deg -> w, n, e, s)
 def test_sort_clockwise_starting_from_home():
     home = Coordinate(-0.0100, -0.0100, 100.0)
-    # Centroid is at (0.0, 0.0); points arranged around (0.0, 0.0)
+    # Centroid is at (0.0, 0.0); home is at ~225 deg (SW).
+    # Proceeding clockwise from ~225 deg visits: w (~270 deg), n (~0 deg), e (~90 deg), s (~180 deg).
     n = Coordinate(0.0020, 0.0000, 100.0)
     e = Coordinate(0.0000, 0.0020, 100.0)
     s = Coordinate(-0.0020, 0.0000, 100.0)
     w = Coordinate(0.0000, -0.0020, 100.0)
 
     ordered = list(sort_clockwise_sweep([w, s, e, n], home=home))
-    assert ordered == [n, e, s, w]
+    assert ordered == [w, n, e, s]
 
 
 # 14. Home located away from centroid (avoiding centroid coincidence)
