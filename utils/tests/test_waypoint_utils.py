@@ -24,14 +24,17 @@ Graded by ``warg run utils grade-tests``: pass on the real code, 90% branch
 coverage, and fail on every broken copy in ``grader/mutants/``.
 """
 
+import math
+from dataclasses import FrozenInstanceError
+
 import pytest
 
+from src.types import Coordinate
 from src.waypoint_utils import (
     east_north_coordinate_offset_m,
     parse_waypoints_file,
     sort_clockwise_sweep,
 )
-from src.types import Coordinate
 
 # The helper and the test below are given to you.
 
@@ -88,9 +91,177 @@ def test_parse_waypoints_file_success(tmp_path, text, expected):
     assert parse_waypoints_file(path) == expected
 
 
-def test_placeholder():
-    # TODO(bootcamper): delete this and write real tests. It's only here so
-    # linter doesn't complain about unused imports before you start.
-    assert callable(east_north_coordinate_offset_m)
-    assert callable(parse_waypoints_file)
-    assert callable(sort_clockwise_sweep)
+def _write_yaml(tmp_path, content: str):
+    p = tmp_path / "waypoints.yaml"
+    p.write_text(content, encoding="utf-8")
+    return p
+
+
+# 1. Invalid YAML syntax
+def test_parse_invalid_yaml_syntax(tmp_path):
+    bad_file = _write_yaml(tmp_path, "waypoints:\n  - lat: [unclosed\n")
+    with pytest.raises(Exception):
+        parse_waypoints_file(bad_file)
+
+
+# 2. Missing file
+def test_parse_missing_file(tmp_path):
+    missing = tmp_path / "does_not_exist.yaml"
+    with pytest.raises((FileNotFoundError, OSError, ValueError)):
+        parse_waypoints_file(missing)
+
+
+# 3. Invalid top-level data structure
+@pytest.mark.parametrize("raw", [
+    "just a string",
+    "- 1\n- 2\n- 3\n",
+    "123",
+    "waypoints: not_a_list\n",
+])
+def test_parse_invalid_top_level_structure(tmp_path, raw):
+    p = _write_yaml(tmp_path, raw)
+    with pytest.raises((ValueError, TypeError, KeyError)):
+        parse_waypoints_file(p)
+
+
+# 4. Missing latitude, longitude, or altitude
+@pytest.mark.parametrize("yaml_body", [
+    "waypoints:\n  - lon: -80.5\n    alt: 100.0\n",
+    "waypoints:\n  - lat: 43.4\n    alt: 100.0\n",
+    "waypoints:\n  - lat: 43.4\n    lon: -80.5\n",
+])
+def test_parse_missing_coordinate_fields(tmp_path, yaml_body):
+    p = _write_yaml(tmp_path, yaml_body)
+    with pytest.raises((ValueError, TypeError, KeyError)):
+        parse_waypoints_file(p)
+
+
+# 5. Non-numeric coordinate values
+@pytest.mark.parametrize("yaml_body", [
+    "waypoints:\n  - lat: \"north\"\n    lon: -80.5\n    alt: 100.0\n",
+    "waypoints:\n  - lat: 43.4\n    lon: null\n    alt: 100.0\n",
+    "waypoints:\n  - lat: true\n    lon: -80.5\n    alt: 100.0\n",
+])
+def test_parse_non_numeric_values(tmp_path, yaml_body):
+    p = _write_yaml(tmp_path, yaml_body)
+    with pytest.raises((ValueError, TypeError)):
+        parse_waypoints_file(p)
+
+
+# 6. Latitude outside +/- 90 degrees
+@pytest.mark.parametrize("bad_lat", [-90.001, 90.001, -120.0, 135.0])
+def test_parse_latitude_out_of_range(tmp_path, bad_lat):
+    p = _write_yaml(tmp_path, f"waypoints:\n  - lat: {bad_lat}\n    lon: 0.0\n    alt: 10.0\n")
+    with pytest.raises(ValueError):
+        parse_waypoints_file(p)
+
+
+# 7. Longitude outside +/- 180 degrees
+@pytest.mark.parametrize("bad_lon", [-180.001, 180.001, -200.0, 270.0])
+def test_parse_longitude_out_of_range(tmp_path, bad_lon):
+    p = _write_yaml(tmp_path, f"waypoints:\n  - lat: 0.0\n    lon: {bad_lon}\n    alt: 10.0\n")
+    with pytest.raises(ValueError):
+        parse_waypoints_file(p)
+
+
+# 8. Empty file
+@pytest.mark.parametrize("content", ["", "   \n\n  ", "# only a comment\n"])
+def test_parse_empty_file(tmp_path, content):
+    p = _write_yaml(tmp_path, content)
+    with pytest.raises((ValueError, TypeError, KeyError)):
+        parse_waypoints_file(p)
+
+
+# 9. Empty waypoint list
+def test_parse_empty_waypoint_list(tmp_path):
+    p = _write_yaml(tmp_path, "waypoints: []\n")
+    result = parse_waypoints_file(p)
+    assert list(result) == []
+
+
+# 10. Sorting zero or one waypoint
+def test_sort_zero_waypoints():
+    assert list(sort_clockwise_sweep([])) == []
+
+
+def test_sort_one_waypoint():
+    wp = Coordinate(43.4723, -80.5449, 350.0)
+    result = list(sort_clockwise_sweep([wp]))
+    assert result == [wp]
+
+
+# 11. Correct east and north distances
+def test_east_north_coordinate_offset_m():
+    lat0, lon0 = 43.4723, -80.5449
+    # Move north by ~0.001 deg (~111.19 m)
+    east_n, north_n = east_north_coordinate_offset_m(lat0, lon0, lat0 + 0.001, lon0)
+    assert east_n == pytest.approx(0.0, abs=1e-3)
+    assert north_n == pytest.approx(111.19, rel=1e-2)
+
+    # Move east by ~0.001 deg (~80.8 m at ~43.47 deg lat)
+    east_e, north_e = east_north_coordinate_offset_m(lat0, lon0, lat0, lon0 + 0.001)
+    expected_east = 111.3195 * math.cos(math.radians(lat0)) * 0.001
+    assert east_e == pytest.approx(expected_east, rel=1e-2)
+    assert north_e == pytest.approx(0.0, abs=1e-3)
+
+    # Zero offset
+    e0, n0 = east_north_coordinate_offset_m(lat0, lon0, lat0, lon0)
+    assert e0 == pytest.approx(0.0, abs=1e-9)
+    assert n0 == pytest.approx(0.0, abs=1e-9)
+
+
+# 12. Clockwise ordering starting from north
+def test_sort_clockwise_starting_from_north():
+    center = Coordinate(0.0, 0.0, 50.0)
+    north = Coordinate(0.002, 0.0, 50.0)     # bearing ~0 deg
+    east = Coordinate(0.0, 0.002, 50.0)      # bearing ~90 deg
+    south = Coordinate(-0.002, 0.0, 50.0)    # bearing ~180 deg
+    west = Coordinate(0.0, -0.002, 50.0)     # bearing ~270 deg
+
+    shuffled = [west, south, east, north]
+    ordered = list(sort_clockwise_sweep(shuffled, home=center))
+    assert ordered == [north, east, south, west]
+
+
+# 13. Clockwise ordering starting from home
+def test_sort_clockwise_starting_from_home():
+    home = Coordinate(43.4700, -80.5400, 100.0)
+    ne = Coordinate(43.4720, -80.5380, 100.0)   # ~45 deg
+    se = Coordinate(43.4680, -80.5380, 100.0)   # ~135 deg
+    sw = Coordinate(43.4680, -80.5420, 100.0)   # ~225 deg
+    nw = Coordinate(43.4720, -80.5420, 100.0)   # ~315 deg
+
+    ordered = list(sort_clockwise_sweep([sw, nw, se, ne], home=home))
+    assert ordered == [ne, se, sw, nw]
+
+
+# 14. Home located at the centroid
+def test_sort_clockwise_home_at_centroid():
+    # Symmetric square around (0.0, 0.0) -> centroid is (0.0, 0.0)
+    n = Coordinate(0.001, 0.0, 10.0)
+    e = Coordinate(0.0, 0.001, 10.0)
+    s = Coordinate(-0.001, 0.0, 10.0)
+    w = Coordinate(0.0, -0.001, 10.0)
+
+    with_centroid = list(sort_clockwise_sweep([w, n, s, e], home=Coordinate(0.0, 0.0, 10.0)))
+    default_home = list(sort_clockwise_sweep([w, n, s, e], home=None))
+    assert with_centroid == [n, e, s, w]
+    assert default_home == [n, e, s, w]
+
+
+# 15. Identical bearings with different distances
+def test_sort_identical_bearings_different_distances():
+    home = Coordinate(0.0, 0.0, 0.0)
+    far_east = Coordinate(0.0, 0.005, 0.0)
+    near_east = Coordinate(0.0, 0.001, 0.0)
+    mid_east = Coordinate(0.0, 0.003, 0.0)
+
+    ordered = list(sort_clockwise_sweep([far_east, near_east, mid_east], home=home))
+    assert ordered == [near_east, mid_east, far_east]
+
+
+# 16. Immutable coordinate objects
+def test_coordinate_immutability():
+    coord = Coordinate(43.4723, -80.5449, 350.0)
+    with pytest.raises((FrozenInstanceError, AttributeError, TypeError)):
+        coord.lat = 0.0  # type: ignore[misc]
