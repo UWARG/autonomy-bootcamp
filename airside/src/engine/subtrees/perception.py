@@ -56,5 +56,14 @@ def create_perception_sweep(
     Returns:
         The behavior at the top of the sweep.
     """
-    # TODO(bootcamper): build the composite described above and return it.
-    raise NotImplementedError
+    root = py_trees.composites.Sequence(
+        name="PerceptionSweep",
+        memory=True,
+    )
+
+    for idx in range(waypoint_count):
+        fly_behavior = fly_factory(idx)
+        capture_behavior = capture_factory(idx)
+        root.add_children([fly_behavior, capture_behavior])
+
+    return root
