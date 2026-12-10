@@ -16,6 +16,10 @@ indexes look different. Fill values, gradients, and
 ``numpy.random.default_rng(index)`` all work.
 """
 
+import time
+
+import numpy as np
+
 from .abstract_camera import AbstractCamera
 from .frame import CameraFrame
 
@@ -34,23 +38,43 @@ class SimCamera(AbstractCamera):
             width: Frame width in pixels.
             height: Frame height in pixels.
         """
-        # TODO(bootcamper): save the arguments and set up your state
-        # (FixedCamera.__init__ shows you what that looks like).
-        raise NotImplementedError
+        if width <= 0 or height <= 0:
+            raise ValueError("width and height must be positive integers")
+        self.width = width
+        self.height = height
+        self._is_running = False
+        self._frame_index = 0
+        self._last_timestamp = 0.0
 
     def initialize_camera(self) -> bool:
         """Turn the fake camera on and start counting from index 0."""
-        # TODO(bootcamper): implement.
-        raise NotImplementedError
+        self._is_running = True
+        self._frame_index = 0
+        self._last_timestamp = time.monotonic()
+        return True
 
     def capture_frame(self) -> CameraFrame:
         """Make up the next frame."""
-        # TODO(bootcamper): implement. Don't forget: RuntimeError if the
-        # camera isn't on, the same pixels every time for a given index,
-        # timestamps that always go up, and returning a copy.
-        raise NotImplementedError
+        if not self._is_running:
+            raise RuntimeError("Camera is not initialized or has been stopped")
+
+        idx = self._frame_index
+        # Deterministic pattern per frame index and shape (height, width, 3)
+        y_grid, x_grid = np.mgrid[0 : self.height, 0 : self.width]
+        r = ((x_grid * 7 + idx * 19) % 256).astype(np.uint8)
+        g = ((y_grid * 11 + idx * 37) % 256).astype(np.uint8)
+        b = (((x_grid + y_grid) * 5 + idx * 53) % 256).astype(np.uint8)
+        rgb = np.stack((r, g, b), axis=-1).astype(np.uint8)
+
+        now = time.monotonic()
+        if now <= self._last_timestamp:
+            # Guarantee strictly increasing timestamps even on fast clocks
+            now = np.nextafter(self._last_timestamp, np.inf)
+        self._last_timestamp = now
+
+        self._frame_index += 1
+        return CameraFrame(rgb=rgb.copy(), timestamp=float(now), index=idx)
 
     def stop(self) -> None:
         """Turn the fake camera off. Safe to call more than once."""
-        # TODO(bootcamper): implement.
-        raise NotImplementedError
+        self._is_running = False
