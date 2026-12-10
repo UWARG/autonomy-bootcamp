@@ -133,18 +133,18 @@ def test_parse_invalid_top_level_structure(tmp_path, raw):
 ])
 def test_parse_missing_coordinate_fields(tmp_path, yaml_body):
     p = _write_yaml(tmp_path, yaml_body)
-    with pytest.raises((ValueError, TypeError, KeyError)):
+    with pytest.raises(ValueError):
         parse_waypoints_file(p)
 
 
-# 5. Non-numeric coordinate values (boolean is converted via float() in implementation)
+# 5. Non-numeric coordinate values
 @pytest.mark.parametrize("yaml_body", [
     "waypoints:\n  - lat: \"north\"\n    lon: -80.5\n    alt: 100.0\n",
     "waypoints:\n  - lat: 43.4\n    lon: null\n    alt: 100.0\n",
 ])
 def test_parse_non_numeric_values(tmp_path, yaml_body):
     p = _write_yaml(tmp_path, yaml_body)
-    with pytest.raises((ValueError, TypeError)):
+    with pytest.raises(ValueError):
         parse_waypoints_file(p)
 
 
