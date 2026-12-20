@@ -24,14 +24,15 @@ Graded by ``warg run utils grade-tests``: pass on the real code, 90% branch
 coverage, and fail on every broken copy in ``grader/mutants/``.
 """
 
+
 import pytest
 
+from src.types import Coordinate
 from src.waypoint_utils import (
     east_north_coordinate_offset_m,
     parse_waypoints_file,
     sort_clockwise_sweep,
 )
-from src.types import Coordinate
 
 # The helper and the test below are given to you.
 
@@ -87,10 +88,108 @@ def test_parse_waypoints_file_success(tmp_path, text, expected):
     path = write_to_tmp_waypoints_file(tmp_path, text)
     assert parse_waypoints_file(path) == expected
 
+def test_sort_clockwise_sweep_empty_list():
+    assert sort_clockwise_sweep([]) == []
 
-def test_placeholder():
-    # TODO(bootcamper): delete this and write real tests. It's only here so
-    # linter doesn't complain about unused imports before you start.
-    assert callable(east_north_coordinate_offset_m)
-    assert callable(parse_waypoints_file)
-    assert callable(sort_clockwise_sweep)
+def test_sort_clockwise_sweep_one_coordinate():
+    coordinate = [Coordinate(1, 2, 3)]
+    assert sort_clockwise_sweep(coordinate) == coordinate
+
+def test_sort_clockwise_sweep_dual_direction_closer_first():
+    coordinates = [Coordinate(0,100,3), Coordinate(0,50,3), Coordinate(0,10,3)]
+    assert sort_clockwise_sweep(coordinates) == [Coordinate(0,100,3), Coordinate(0,50,3), Coordinate(0,10,3)]
+
+def test_sort_clockwise_sweep_no_home_start_north():
+    coordinates = [
+        Coordinate(60, 10, 1),
+        Coordinate(-30, -10, 1),
+        Coordinate(90, 30, 1) 
+    ] # centroid (40, 10)
+    sorted_coordinates = [
+        Coordinate(60, 10, 1),
+        Coordinate(90, 30, 1),
+        Coordinate(-30, -10, 1)
+    ] # calculated with math.atan2 cause my brain can't handle the imagining
+    assert sort_clockwise_sweep(coordinates) == sorted_coordinates
+
+def test_sort_clockwise_sweep_start_home():
+    coordinates = [
+        Coordinate(60, 10, 1),
+        Coordinate(-30, -10, 1),
+        Coordinate(90, 30, 1) 
+    ] # centroid (40, 10)
+    sorted_coordinates = [
+        Coordinate(-30, -10, 1),
+        Coordinate(60, 10, 1),
+        Coordinate(90, 30, 1),
+    ]
+    home = Coordinate(10,20,0)
+    assert sort_clockwise_sweep(coordinates, home) == sorted_coordinates
+
+def test_sort_clockwise_sweep_home_on_centroid():
+    coordinates = [
+        Coordinate(60, 10, 1),
+        Coordinate(-30, -10, 1),
+        Coordinate(90, 30, 1) 
+    ] # centroid (40, 10)
+    sorted_coordinates = [
+        Coordinate(60, 10, 1),
+        Coordinate(90, 30, 1),
+        Coordinate(-30, -10, 1)
+    ]
+    home = Coordinate(40, 10, 0)
+    assert sort_clockwise_sweep(coordinates, home) == sorted_coordinates
+
+def test_east_north_coordinate_offset_m():
+    from_lat, from_lon, to_lat, to_lon = -10.0005, -20.0001, -10.0002, -20.0002
+    result = [-10.950565901, 33.358524121]
+    assert east_north_coordinate_offset_m(from_lat, from_lon, to_lat, to_lon) == pytest.approx(result)
+
+@pytest.mark.parametrize(
+    ("entry", "expected"),
+    [
+        (
+            """
+            home: {lat: 100, lon: 2, alt: 3} 
+            waypoints:
+                - {lat: 4, lon: 5, alt: 6}
+            """,
+            "out of range",
+        ),
+        (
+            """lat: 3 lat: 4""",
+            "mapping values are not allowed here"
+        ),
+        (
+            """guh""",
+            "expected a mapping",
+        ),
+        (
+            """home: {guh}""",
+            "home is missing key\\(s\\)",
+        ),
+        (
+            """waypoints: {lat: 1, lon: 2, alt: 3}""",
+            "must be a list",
+        ),
+        (
+            """waypoints: 
+                - {lat: guh, lon: gah, alt: gulp}""",
+            "non-numeric",
+        ),
+        (
+            """waypoints: 
+                - {lat: 10, lon: 100}""",
+            "missing key\\(s\\) alt",
+        ),
+    ]
+)
+
+def test_parse_waypoints_file_format_and_content(tmp_path, entry, expected):
+    path = write_to_tmp_waypoints_file(tmp_path, entry)
+    with pytest.raises(ValueError, match=expected):
+        parse_waypoints_file(path)
+
+def test_parse_waypoints_file_empty(tmp_path):
+    path = write_to_tmp_waypoints_file(tmp_path, "")
+    assert parse_waypoints_file(path) == (None, [])
