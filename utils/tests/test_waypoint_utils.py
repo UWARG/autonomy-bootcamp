@@ -27,12 +27,13 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
+
+from src.types import Coordinate
 from src.waypoint_utils import (
     east_north_coordinate_offset_m,
     parse_waypoints_file,
     sort_clockwise_sweep,
 )
-from src.types import Coordinate
 
 # The helper and the test below are given to you.
 
