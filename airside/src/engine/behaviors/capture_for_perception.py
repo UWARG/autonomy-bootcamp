@@ -12,6 +12,10 @@ import py_trees
 
 from engine import blackboard_keys
 
+RUNNING = py_trees.common.Status.RUNNING
+SUCCESS = py_trees.common.Status.SUCCESS
+FAILURE = py_trees.common.Status.FAILURE
+
 
 class CaptureForPerception(py_trees.behaviour.Behaviour):
     """
@@ -64,6 +68,8 @@ class CaptureForPerception(py_trees.behaviour.Behaviour):
         super().__init__(name=name)
         self._publisher = publisher
         self._timeout_ticks = timeout_ticks
+        self._curInd = None
+        self._curTick = 0
 
         # We already set up the blackboard for you here, with permission to
         # read the latest camera frame.
@@ -91,8 +97,11 @@ class CaptureForPerception(py_trees.behaviour.Behaviour):
         py_trees calls this on every fresh attempt, which is what lets the
         capture at the next waypoint ignore the picture from this one.
         """
-        # TODO(bootcamper): implement.
-        raise NotImplementedError
+        if self._latest_frame() is None:
+            self._curInd = None
+        else:
+            self._curInd = self._latest_frame().index
+        self._curTick = 0
 
     def update(self) -> py_trees.common.Status:
         """
@@ -101,5 +110,24 @@ class CaptureForPerception(py_trees.behaviour.Behaviour):
         Returns fast every tick, so the rest of the tree keeps running while
         we wait. The class docstring says exactly what to do.
         """
-        # TODO(bootcamper): implement.
-        raise NotImplementedError
+        """
+        - If ``LATEST_FRAME`` has a frame whose ``index`` isn't the one you
+          wrote down, that's a new picture. Call
+          ``publisher.publish_image(frame)``, then
+          ``publisher.publish_status({"phase": "capture",
+          "frame_index": frame.index})``, and return SUCCESS.
+        - Otherwise add one to your tick counter and return RUNNING. Once
+          ``timeout_ticks`` calls have gone by with no new frame, give up
+          and return FAILURE, since the camera is probably dead.
+        """
+
+        if self._latest_frame() is None or self._latest_frame().index is self._curInd:
+            self._curTick = self._curTick + 1
+            if(self._curTick >= self._timeout_ticks):
+                return FAILURE
+            else:
+                return RUNNING
+        else:
+            self._publisher.publish_image(self._latest_frame())
+            self._publisher.publish_status({"phase": "capture", "frame_index": self._latest_frame().index})
+            return SUCCESS

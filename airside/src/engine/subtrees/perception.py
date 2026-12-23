@@ -19,6 +19,14 @@ def create_perception_sweep(
     fly_factory: Callable[[int], py_trees.behaviour.Behaviour],
     capture_factory: Callable[[int], py_trees.behaviour.Behaviour],
 ) -> py_trees.behaviour.Behaviour:
+
+    root = py_trees.composites.Sequence(name="perception_sweep", memory=True)
+    for i in range(waypoint_count):
+        root.add_child(fly_factory(i))
+        root.add_child(capture_factory(i))
+    return root
+
+
     """
     Builds the part of the tree that visits every waypoint in order.
 
@@ -56,5 +64,5 @@ def create_perception_sweep(
     Returns:
         The behavior at the top of the sweep.
     """
-    # TODO(bootcamper): build the composite described above and return it.
-    raise NotImplementedError
+    
+    
