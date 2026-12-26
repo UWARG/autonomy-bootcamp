@@ -1,5 +1,5 @@
 """
-TODO(bootcamper): write the tests for ``src/waypoint_utils.py`` in here.
+ write the tests for ``src/waypoint_utils.py`` in here.
 
 The example below covers files that parse fine: with and without ``home``,
 and files with comments and blank lines in them. The rest is yours:
@@ -24,16 +24,16 @@ Graded by ``warg run utils grade-tests``: pass on the real code, 90% branch
 coverage, and fail on every broken copy in ``grader/mutants/``.
 """
 
-import pytest
 from dataclasses import FrozenInstanceError
 
+import pytest
 
+from src.types import Coordinate
 from src.waypoint_utils import (
     east_north_coordinate_offset_m,
     parse_waypoints_file,
     sort_clockwise_sweep,
 )
-from src.types import Coordinate
 
 # The helper and the test below are given to you.
 
@@ -90,12 +90,6 @@ def test_parse_waypoints_file_success(tmp_path, text, expected):
     assert parse_waypoints_file(path) == expected
 
 
-def test_placeholder():
-    # TODO(bootcamper): delete this and write real tests. It's only here so
-    # linter doesn't complain about unused imports before you start.
-    assert callable(east_north_coordinate_offset_m)
-    assert callable(parse_waypoints_file)
-    assert callable(sort_clockwise_sweep)
 
 
 def test_empty_waypoints(tmp_path):
@@ -170,9 +164,62 @@ def test_coordinate_is_frozen(tmp_path):
       - {lat: 4, lon: 5, alt: 6}
     """
     path = write_to_tmp_waypoints_file(tmp_path, text)
-    home, waypoints = parse_waypoints_file(path)
+    _home, waypoints = parse_waypoints_file(path)
     with pytest.raises(FrozenInstanceError):
         waypoints[0].lat = 9
 
+def test_offset_north():
+    east, north = east_north_coordinate_offset_m(0, 0, 1, 0)
+    assert east == pytest.approx(0, abs=1)
+    assert north == pytest.approx(111195, abs=1)
 
 
+
+def test_offset_east():
+    east, north = east_north_coordinate_offset_m(60, 0, 60, 1)
+    assert east == pytest.approx(55597.5, abs=1)
+    assert north == pytest.approx(0, abs=1)
+
+
+def test_sort_no_waypoints():
+    assert sort_clockwise_sweep([]) == []
+
+
+def test_sort_one_waypoint():
+    waypoint = Coordinate(10, 20, 6)
+    assert sort_clockwise_sweep([waypoint]) == [waypoint]
+
+
+def test_sort_clockwise_from_north():
+    north = Coordinate(1, 0, 10)
+    east = Coordinate(0, 1, 10)
+    south = Coordinate(-1, 0, 10)
+    west = Coordinate(0, -1, 10)
+    result = sort_clockwise_sweep([west, south, north, east])
+    assert result == [north, east, south, west]
+
+
+def test_sort_starts_at_home_direction():
+    north = Coordinate(1, 0, 10)
+    east = Coordinate(0, 1, 10)
+    south = Coordinate(-1, 0, 10)
+    west = Coordinate(0, -1, 10)
+    home = Coordinate(0, 5, 10)
+    result = sort_clockwise_sweep([west, south, north, east], home)
+    assert result == [east, south, west, north]
+
+def test_sort_starts_at_home_center():
+    north = Coordinate(1, 0, 10)
+    east = Coordinate(0, 1, 10)
+    south = Coordinate(-1, 0, 10)
+    west = Coordinate(0, -1, 10)
+    home = Coordinate(0, 0, 10)
+    result = sort_clockwise_sweep([west, south, north, east], home)
+    assert result == [north, east, south, west]
+
+def test_sort_closer_first():
+    near = Coordinate(1, 0, 10)
+    far = Coordinate(2, 0, 10)
+    south = Coordinate(-3, 0, 10)
+    result = sort_clockwise_sweep([far, south, near])
+    assert result == [near, far, south]
