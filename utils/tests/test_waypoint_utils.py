@@ -25,6 +25,8 @@ coverage, and fail on every broken copy in ``grader/mutants/``.
 """
 
 import pytest
+from dataclasses import FrozenInstanceError
+
 
 from src.waypoint_utils import (
     east_north_coordinate_offset_m,
@@ -94,3 +96,83 @@ def test_placeholder():
     assert callable(east_north_coordinate_offset_m)
     assert callable(parse_waypoints_file)
     assert callable(sort_clockwise_sweep)
+
+
+def test_empty_waypoints(tmp_path):
+    path = write_to_tmp_waypoints_file(tmp_path, "waypoints: []")
+    assert parse_waypoints_file(path) == (None, [])
+
+
+
+def test_missing_alt_raises(tmp_path):
+    text = """
+    waypoints:
+      - {lat: 10, lon: 20}
+    """
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    with pytest.raises(ValueError, match="missing key"):
+        parse_waypoints_file(path)
+
+def test_non_numeric_vals(tmp_path):
+    text = """
+    waypoints:
+      - {lat: 10, lon: A, alt: 6}
+    """
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    with pytest.raises(ValueError, match="non-numeric"):
+        parse_waypoints_file(path)
+
+def test_lat_out_range(tmp_path):
+    text = """
+    waypoints:
+      - {lat: 100, lon: 5, alt: 6}
+    """
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    with pytest.raises(ValueError, match="out of range"):
+        parse_waypoints_file(path)
+
+
+def test_long_out_range(tmp_path):
+    text = """
+    waypoints:
+      - {lat: 70, lon: 200, alt: 6}
+    """
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    with pytest.raises(ValueError, match="out of range"):
+        parse_waypoints_file(path)
+
+def test_not_a_mapping(tmp_path):
+    text = "hello"
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    with pytest.raises(ValueError, match="expected a mapping"):
+        parse_waypoints_file(path)
+
+def test_broken_yaml(tmp_path):
+    text = "{hai"
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    with pytest.raises(ValueError, match="invalid YAML"):
+        parse_waypoints_file(path)
+
+
+def test_missing_file(tmp_path):
+    with pytest.raises(OSError):
+        parse_waypoints_file(tmp_path / "nope.yaml")
+
+def test_empty_file(tmp_path):
+    path = write_to_tmp_waypoints_file(tmp_path, "")
+    assert parse_waypoints_file(path) == (None, [])  
+
+
+
+def test_coordinate_is_frozen(tmp_path):
+    text = """
+    waypoints:
+      - {lat: 4, lon: 5, alt: 6}
+    """
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    home, waypoints = parse_waypoints_file(path)
+    with pytest.raises(FrozenInstanceError):
+        waypoints[0].lat = 9
+
+
+
