@@ -1,37 +1,15 @@
-"""
-TODO(bootcamper): write the tests for ``src/waypoint_utils.py`` in here.
+"""Tests for waypoint parsing, offsets and clockwise sweeps."""
 
-The example below covers files that parse fine: with and without ``home``,
-and files with comments and blank lines in them. The rest is yours:
-
-- Bad data: a file whose top level isn't a mapping, waypoints missing
-  ``lat``, ``lon``, or ``alt``, values that aren't numbers, YAML that
-  doesn't parse, and a file that isn't there.
-- Out of range: latitudes past +/-90 and longitudes past +/-180 get
-  rejected.
-- Nothing to work with: an empty file, an empty ``waypoints`` list, and
-  ``sort_clockwise_sweep`` given a list of 0 or 1 waypoints.
-- ``east_north_coordinate_offset_m``: offsets you worked out yourself,
-  compared with ``pytest.approx``. Never use ``==`` on meters.
-- Ordering: with no ``home``, ``sort_clockwise_sweep`` goes clockwise
-  starting from north.
-- With a ``home``: the order starts in home's direction instead, and goes
-  back to starting at north if home is right on top of the centroid.
-- Two waypoints in the same direction: the closer one comes first.
-- Parsing gives you frozen ``Coordinate`` objects that can't be changed.
-
-Graded by ``warg run utils grade-tests``: pass on the real code, 90% branch
-coverage, and fail on every broken copy in ``grader/mutants/``.
-"""
+from dataclasses import FrozenInstanceError
 
 import pytest
 
+from src.types import Coordinate
 from src.waypoint_utils import (
     east_north_coordinate_offset_m,
     parse_waypoints_file,
     sort_clockwise_sweep,
 )
-from src.types import Coordinate
 
 # The helper and the test below are given to you.
 
@@ -88,9 +66,104 @@ def test_parse_waypoints_file_success(tmp_path, text, expected):
     assert parse_waypoints_file(path) == expected
 
 
-def test_placeholder():
-    # TODO(bootcamper): delete this and write real tests. It's only here so
-    # linter doesn't complain about unused imports before you start.
-    assert callable(east_north_coordinate_offset_m)
-    assert callable(parse_waypoints_file)
-    assert callable(sort_clockwise_sweep)
+@pytest.mark.parametrize("text", ["", "waypoints: []", "{}"])
+def test_empty_lap(tmp_path, text):
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    assert parse_waypoints_file(path) == (None, [])
+
+
+def test_missing_file(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        parse_waypoints_file(tmp_path / "missing.yaml")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "waypoints: [",
+        "[1, 2, 3]",
+        "waypoints: {lat: 1, lon: 2, alt: 3}",
+        "home: invalid",
+        "waypoints: [42]",
+        "waypoints: [{lon: 2, alt: 3}]",
+        "waypoints: [{lat: 1, alt: 3}]",
+        "waypoints: [{lat: 1, lon: 2}]",
+        "waypoints: [{lat: north, lon: 2, alt: 3}]",
+        "waypoints: [{lat: 1, lon: null, alt: 3}]",
+        "waypoints: [{lat: 1, lon: 2, alt: high}]",
+    ],
+)
+def test_invalid_yaml_or_structure(tmp_path, text):
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    with pytest.raises(ValueError):
+        parse_waypoints_file(path)
+
+
+@pytest.mark.parametrize("lat, lon", [(91, 0), (-91, 0), (0, 181), (0, -181)])
+@pytest.mark.parametrize("field", ["home", "waypoints"])
+def test_out_of_range(tmp_path, lat, lon, field):
+    point = f"{{lat: {lat}, lon: {lon}, alt: 10}}"
+    value = point if field == "home" else f"[{point}]"
+    path = write_to_tmp_waypoints_file(tmp_path, f"{field}: {value}")
+    with pytest.raises(ValueError):
+        parse_waypoints_file(path)
+
+
+@pytest.mark.parametrize("lat, lon", [(90, 180), (-90, -180)])
+def test_inclusive_bounds(tmp_path, lat, lon):
+    text = f'waypoints: [{{lat: "{lat}", lon: "{lon}", alt: "1.5"}}]'
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    assert parse_waypoints_file(path) == (None, [Coordinate(lat, lon, 1.5)])
+
+
+def test_parsed_coordinate_is_frozen(tmp_path):
+    path = write_to_tmp_waypoints_file(tmp_path, "waypoints: [{lat: 1, lon: 2, alt: 3}]")
+    _, points = parse_waypoints_file(path)
+    with pytest.raises(FrozenInstanceError):
+        points[0].lat = 5
+
+
+@pytest.mark.parametrize(
+    "start, end, expected",
+    [
+        ((10, -5), (10, -5), (0, 0)),
+        ((0, 0), (0, 1), (111195.080, 0)),
+        # At a mean latitude of 60 degrees, longitude spans half the equatorial distance.
+        ((59, 10), (61, 9), (-55597.540, 222390.160)),
+        ((61, 9), (59, 10), (55597.540, -222390.160)),
+    ],
+)
+def test_offset_metres(start, end, expected):
+    assert east_north_coordinate_offset_m(*start, *end) == pytest.approx(expected, abs=0.001)
+
+
+@pytest.mark.parametrize("points", [[], [Coordinate(1, 2, 3)]])
+def test_short_sweep(points):
+    assert sort_clockwise_sweep(points) == points
+
+
+@pytest.mark.parametrize(
+    "home, start",
+    [
+        (None, 0),
+        (Coordinate(0, 0, 0), 0),
+        (Coordinate(0, 2, 0), 1),
+        (Coordinate(-1, 1, 0), 2),
+    ],
+)
+def test_clockwise_sweep(home, start):
+    north = Coordinate(1, 0, 10)
+    east = Coordinate(0, 1, 10)
+    south = Coordinate(-1, 0, 10)
+    west = Coordinate(0, -1, 10)
+    clockwise = [north, east, south, west]
+    result = sort_clockwise_sweep([west, south, east, north], home)
+    assert result == clockwise[start:] + clockwise[:start]
+
+
+def test_same_bearing_nearest_first():
+    # Balance the two northern points so the centroid is at the origin.
+    far = Coordinate(2, 0, 10)
+    near = Coordinate(1, 0, 10)
+    south = Coordinate(-3, 0, 10)
+    assert sort_clockwise_sweep([far, south, near]) == [near, far, south]

@@ -91,15 +91,19 @@ class CaptureForPerception(py_trees.behaviour.Behaviour):
         py_trees calls this on every fresh attempt, which is what lets the
         capture at the next waypoint ignore the picture from this one.
         """
-        # TODO(bootcamper): implement.
-        raise NotImplementedError
+        frame = self._latest_frame()
+        self._arrival_index = frame.index if frame is not None else None
+        self._ticks_waited = 0
 
     def update(self) -> py_trees.common.Status:
-        """
-        Send out the first new frame and succeed, or give up after a while.
+        """Publish the first frame received after arrival, or time out."""
+        frame = self._latest_frame()
+        if frame is not None and frame.index != self._arrival_index:
+            self._publisher.publish_image(frame)
+            self._publisher.publish_status({"phase": "capture", "frame_index": frame.index})
+            return py_trees.common.Status.SUCCESS
 
-        Returns fast every tick, so the rest of the tree keeps running while
-        we wait. The class docstring says exactly what to do.
-        """
-        # TODO(bootcamper): implement.
-        raise NotImplementedError
+        self._ticks_waited += 1
+        if self._ticks_waited >= self._timeout_ticks:
+            return py_trees.common.Status.FAILURE
+        return py_trees.common.Status.RUNNING
