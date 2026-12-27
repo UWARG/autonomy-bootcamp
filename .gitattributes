@@ -1,0 +1,4 @@
+# Check every text file out with LF, whatever core.autocrlf says. Git for
+# Windows defaults to CRLF, which breaks files that Linux containers read,
+# such as the apt key in airside/docker.
+* text=auto eol=lf
