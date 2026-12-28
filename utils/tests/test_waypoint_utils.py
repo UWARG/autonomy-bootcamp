@@ -26,12 +26,12 @@ coverage, and fail on every broken copy in ``grader/mutants/``.
 
 import pytest
 
+from src.types import Coordinate
 from src.waypoint_utils import (
     east_north_coordinate_offset_m,
     parse_waypoints_file,
     sort_clockwise_sweep,
 )
-from src.types import Coordinate
 
 # The helper and the test below are given to you.
 
@@ -80,13 +80,121 @@ def write_to_tmp_waypoints_file(tmp_path, text):
             """,
             (Coordinate(1, 2, 3), [Coordinate(4, 5, 6)]),
         ),
+        (
+            "",
+            (None, [])
+        ),
+        (
+            """
+            home: {lat: 0, lon: 100, alt: 0}
+            """,
+            (Coordinate(0, 100, 0), [])
+        )
     ],
-    ids=["home-and-waypoints", "no-home", "comments-and-blank-lines"],
+    ids=["home-and-waypoints", "no-home", "comments-and-blank-lines", "empty", "123"],
 )
 def test_parse_waypoints_file_success(tmp_path, text, expected):
     path = write_to_tmp_waypoints_file(tmp_path, text)
     assert parse_waypoints_file(path) == expected
 
+@pytest.mark.parametrize(
+    ("text", "msg"),
+    [
+        (
+            """
+            home: {lat: 100, lon: 0, alt: 0}
+            """,
+            "out of range"
+        ),
+        (
+            """
+            home: {lat: 0, lon: 200, alt: 0}
+            """,
+            "out of range"
+        ),
+        (
+            """
+            home: {lon: 0, alt: 0}
+            """,
+            "missing key"
+        ),
+        (
+            "home: 0",
+            "must be a mapping"
+        ),
+        (
+            "!@#!@$12w124!@$@#%%#$@!#1212312",
+            "invalid YAML"
+        ),
+        (
+            "waypoints: 123",
+            "must be a list"
+        ),
+        (
+            "123",
+            "expected a mapping"
+        ),
+        (
+            """
+            home: {lat: "hey", lon: 0, alt: 0}
+            """,
+            "non-numeric value"
+        ),
+        (
+            """
+            home: {lat: 0, lon: 0}
+            """,
+            "missing key"
+        ),
+    ],
+    ids=["lat-out-of-range", "lon-out-of-range", "missing-lat", "coord-not-dict", "yaml-error", "waypoints-not-list", "data-not-dict", "non-numeric-lat", "alt-missing"],
+)
+def test_parse_waypoints_file_error(tmp_path, text, msg):
+    path = write_to_tmp_waypoints_file(tmp_path, text)
+    try:
+        parse_waypoints_file(path)
+        assert False
+    except ValueError as error:
+        assert msg in str(error)
+
+@pytest.mark.parametrize(
+    ("waypoints", "home", "expected"),
+    [
+        (
+            [],
+            None,
+            []
+        ),
+        (
+            [Coordinate(-1, 0, 0), Coordinate(1, 0, 0)],
+            None,
+            [Coordinate(1, 0, 0), Coordinate(-1, 0, 0)]
+        ),
+        (
+            [Coordinate(1, 0, 0), Coordinate(0, 1, 0), Coordinate(-1, 0, 0), Coordinate(0, -1, 0)],
+            Coordinate(-1, 0, 0),
+            [Coordinate(-1, 0, 0), Coordinate(0, -1, 0), Coordinate(1, 0, 0), Coordinate(0, 1, 0)]
+        ),
+        (
+            [Coordinate(2, 0, 0), Coordinate(1, 0, 0), Coordinate(-3, 0, 0)],
+            None,
+            [Coordinate(1, 0, 0), Coordinate(2, 0, 0), Coordinate(-3, 0, 0)]
+        ),
+        (
+            [Coordinate(1, 0, 0), Coordinate(0, 1, 0), Coordinate(0, 0, 0)],
+            Coordinate(1.0 / 3.0 - 1e-8 / 6371008.8, 1.0 / 3.0, 0.0),
+            [Coordinate(0, 1, 0), Coordinate(0, 0, 0), Coordinate(1, 0, 0)]
+        ),
+        (
+            [Coordinate(90, 0, 0), Coordinate(90, 5, 0), Coordinate(90, 10, 0)],
+            Coordinate(90, 2, 0),
+            [Coordinate(90, 5, 0), Coordinate(90, 10, 0), Coordinate(90, 0, 0)]
+        )
+    ],
+    ids=["empty", "two-points", "circle", "distances", "extremes", "lat-90"]
+)
+def test_sort_clockwise_sweep(waypoints, home, expected):
+    assert sort_clockwise_sweep(waypoints, home) == expected
 
 def test_placeholder():
     # TODO(bootcamper): delete this and write real tests. It's only here so
