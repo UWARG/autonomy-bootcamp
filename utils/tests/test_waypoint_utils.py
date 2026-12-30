@@ -91,7 +91,7 @@ def write_to_tmp_waypoints_file(tmp_path, text):
             (Coordinate(0, 100, 0), [])
         )
     ],
-    ids=["home-and-waypoints", "no-home", "comments-and-blank-lines", "empty", "123"],
+    ids=["home-and-waypoints", "no-home", "comments-and-blank-lines", "empty", "only-home"],
 )
 def test_parse_waypoints_file_success(tmp_path, text, expected):
     path = write_to_tmp_waypoints_file(tmp_path, text)
