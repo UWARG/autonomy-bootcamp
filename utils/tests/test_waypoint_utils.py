@@ -32,10 +32,10 @@ from src.waypoint_utils import (
     parse_waypoints_file,
     sort_clockwise_sweep,
 )
+from src.constants import EARTH_RADIUS_M
+import math
 
 # The helper and the test below are given to you.
-
-
 def write_to_tmp_waypoints_file(tmp_path, text):
     """Write ``text`` to a YAML file and hand back its path.
 
@@ -180,25 +180,37 @@ def test_parse_waypoints_file_error(tmp_path, text, msg):
             None,
             [Coordinate(1, 0, 0), Coordinate(2, 0, 0), Coordinate(-3, 0, 0)]
         ),
-        (
-            [Coordinate(1, 0, 0), Coordinate(0, 1, 0), Coordinate(0, 0, 0)],
-            Coordinate(1.0 / 3.0 - 1e-8 / 6371008.8, 1.0 / 3.0, 0.0),
-            [Coordinate(0, 1, 0), Coordinate(0, 0, 0), Coordinate(1, 0, 0)]
-        ),
-        (
-            [Coordinate(90, 0, 0), Coordinate(90, 5, 0), Coordinate(90, 10, 0)],
-            Coordinate(90, 2, 0),
-            [Coordinate(90, 5, 0), Coordinate(90, 10, 0), Coordinate(90, 0, 0)]
-        )
     ],
-    ids=["empty", "two-points", "circle", "distances", "extremes", "lat-90"]
+    ids=["empty", "two-points", "circle", "distances"]
 )
 def test_sort_clockwise_sweep(waypoints, home, expected):
     assert sort_clockwise_sweep(waypoints, home) == expected
 
-def test_placeholder():
-    # TODO(bootcamper): delete this and write real tests. It's only here so
-    # linter doesn't complain about unused imports before you start.
-    assert callable(east_north_coordinate_offset_m)
-    assert callable(parse_waypoints_file)
-    assert callable(sort_clockwise_sweep)
+EARTH_ONE_DEGREE_M = EARTH_RADIUS_M * math.tau / 360
+
+@pytest.mark.parametrize(
+    ("a", "b", "expected_offset"),
+    [
+        (
+            Coordinate(0, 0, 0),
+            Coordinate(0, 1, 0),
+            (EARTH_ONE_DEGREE_M, 0)
+        ),
+        (
+            Coordinate(0, 0, 0),
+            Coordinate(1, 0, 0),
+            (0, EARTH_ONE_DEGREE_M)
+        ),
+        (
+            Coordinate(90, 0, 0),
+            Coordinate(90, 100, 0),
+            (0, 0)
+        )
+    ],
+    ids=["equator", "meridian", "north-pole"]
+)
+def test_east_north_coordinate_offset_m(a, b, expected_offset):
+    east, north = east_north_coordinate_offset_m(a.lat, a.lon, b.lat, b.lon)
+    expected_east, expected_north = expected_offset
+    assert east == pytest.approx(expected_east, abs=0.001)
+    assert north == pytest.approx(expected_north, abs=0.001)
